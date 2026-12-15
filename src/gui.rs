@@ -997,14 +997,10 @@ fn decode_raster(
 }
 
 fn decode_svg(bytes: &[u8], max_size: u32) -> Option<ColorImage> {
-    let options = resvg::usvg::Options {
-        image_href_resolver: resvg::usvg::ImageHrefResolver {
-            resolve_string: Box::new(|_, _| None),
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    let tree = resvg::usvg::Tree::from_data(bytes, &options).ok()?;
+    let options = resvg::usvg::Options::default();
+    let mut resolvers = resvg::usvg::Resolvers::default();
+    resolvers.image_href.resolve_string = Box::new(|_, _, _| None);
+    let tree = resvg::usvg::Tree::from_data(bytes, &options, &resolvers).ok()?;
     let source_size = tree.size();
     let max_side = source_size.width().max(source_size.height());
     if max_side <= 0.0 {
@@ -1044,7 +1040,7 @@ fn paint_background(
         );
         return;
     }
-    let texture_size = texture.size_vec2();
+    let texture_size = texture.resolution_vec2();
     let texture_aspect = texture_size.x / texture_size.y;
     let target_aspect = rect.width() / rect.height().max(f32::EPSILON);
     if fit == BackgroundFit::Contain {
@@ -2063,15 +2059,15 @@ mod tests {
                 let decoded = decode_icon(&raw, &config);
                 assert_eq!(decoded.is_some(), accepted, "{format:?}, {maximum}");
                 if let Some(image) = decoded {
-                    assert_eq!(image.size, [64, 64]);
-                    assert!(image.pixels.iter().all(|pixel| {
+                    assert_eq!(image.resolution(), [64, 64]);
+                    assert!(image.pixels().iter().all(|pixel| {
                         *pixel == egui::Color32::from_rgba_unmultiplied(20, 100, 220, 128)
                     }));
                 }
             }
             // Backgrounds keep image's default limits and are not thumbnailed.
             let background = decode_raster(&bytes, false, u32::MAX, None).unwrap();
-            assert_eq!(background.size, [256, 256]);
+            assert_eq!(background.resolution(), [256, 256]);
         }
     }
 
@@ -2102,8 +2098,8 @@ mod tests {
         config.max_raster_decode_bytes = 256 * 256 * 8;
         let decoded = decode_icon(&raw, &config).unwrap();
         let legacy = decode_raster(&bytes, true, config.decode_max_size, None).unwrap();
-        assert_eq!(decoded.size, legacy.size);
-        assert_eq!(decoded.pixels, legacy.pixels);
+        assert_eq!(decoded.resolution(), legacy.resolution());
+        assert_eq!(decoded.pixels(), legacy.pixels());
     }
 
     #[test]
@@ -2116,10 +2112,10 @@ mod tests {
             ..Default::default()
         };
         let image = decode_icon(&raw, &config).unwrap();
-        assert_eq!(image.size, [64, 64]);
+        assert_eq!(image.resolution(), [64, 64]);
         assert!(
             image
-                .pixels
+                .pixels()
                 .iter()
                 .all(|pixel| *pixel == egui::Color32::RED)
         );
@@ -2151,12 +2147,18 @@ mod tests {
             config.icons.max_raster_decode_bytes = maximum;
             let ctx = egui::Context::default();
             let mut frontend = super::Frontend::new(&ctx, Arc::new(config)).unwrap();
-            assert_eq!(frontend.default_icon.size(), expected_size);
+            assert_eq!(frontend.default_icon.resolution(), expected_size);
             assert_eq!(
                 frontend.texture_for_icon(&ctx, &raw).id(),
                 frontend.default_icon.id()
             );
-            assert!(frontend.background.size().iter().all(|side| *side > 1));
+            assert!(
+                frontend
+                    .background
+                    .resolution()
+                    .iter()
+                    .all(|side| *side > 1)
+            );
             if maximum == 1 {
                 let mut delta = ctx.tex_manager().write().take_delta();
                 let updates = delta.set.remove(&frontend.default_icon.id());
@@ -2164,7 +2166,7 @@ mod tests {
                 let updates = updates.unwrap();
                 let image = &updates[0].image;
                 let egui::ImageData::Color(image) = image;
-                assert_eq!(image.pixels, [egui::Color32::TRANSPARENT]);
+                assert_eq!(image.pixels(), [egui::Color32::TRANSPARENT]);
             }
             // Wait for the controlled empty scan before removing its root.
             match frontend
@@ -2200,10 +2202,10 @@ mod tests {
         std::fs::remove_file(path).unwrap();
 
         let image = image.unwrap();
-        assert_eq!(image.size, [8, 8]);
+        assert_eq!(image.resolution(), [8, 8]);
         assert!(
             image
-                .pixels
+                .pixels()
                 .iter()
                 .all(|pixel| *pixel == egui::Color32::BLUE)
         );
@@ -2216,10 +2218,10 @@ mod tests {
             r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="8" height="8"><image width="8" height="8" xlink:href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='8'%20height='8'%3E%3Crect%20width='8'%20height='8'%20fill='red'/%3E%3C/svg%3E"/></svg>"#,
         ] {
             let image = decode_svg(svg.as_bytes(), 8).unwrap();
-            assert_eq!(image.size, [8, 8]);
+            assert_eq!(image.resolution(), [8, 8]);
             assert!(
                 image
-                    .pixels
+                    .pixels()
                     .iter()
                     .all(|pixel| *pixel == egui::Color32::RED)
             );

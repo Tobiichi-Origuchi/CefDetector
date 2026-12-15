@@ -400,7 +400,7 @@ mod tests {
 
         assert!(size.x > 100.0);
         assert!(size.y > 10.0);
-        assert!(image.pixels.iter().any(|pixel| pixel.a() != 0));
+        assert!(image.pixels().iter().any(|pixel| pixel.a() != 0));
     }
 
     #[test]
